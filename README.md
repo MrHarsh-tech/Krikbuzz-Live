@@ -4,9 +4,8 @@ A real-time cricket match centre (mobile-first web app) with AI features.
 
 ## Live Demo
 
-- **URL**: https://krikbuzz-live.onrender.com (replace with actual deployed URL)
-- **Admin credentials**: admin@krikbuzz.test / change-me-in-production
-
+- **URL**: https://krikbuzz-live-zbmb.onrender.com
+- **Admin credentials**: harahyadav01@gmail.com
 ## Architecture
 
 ```mermaid
