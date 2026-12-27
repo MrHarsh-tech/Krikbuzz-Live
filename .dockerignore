@@ -23,11 +23,3 @@ README.md
 PLAN.md
 docs
 scripts
-web/public
-web/index.html
-web/vite.config.ts
-web/tsconfig.json
-
-server/src/test
-server/vitest.config.ts
-server/tsconfig.json
