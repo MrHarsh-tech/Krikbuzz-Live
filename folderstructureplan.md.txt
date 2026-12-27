@@ -1,0 +1,41 @@
+krikbuzz-live/
+├── PLAN.md  AGENTS.md  README.md
+├── package.json              # npm workspaces: server, web
+├── Dockerfile  docker-compose.yml  .env.example  .gitignore  .dockerignore
+├── .github/workflows/ci.yml  # lint, typecheck, test with a Postgres service
+├── docs/                     # DECISIONS, ARCHITECTURE, WALKTHROUGH
+├── scripts/                  # load-test.ts, reconnect-test.ts
+│
+├── server/
+│   ├── package.json  tsconfig.json  vitest.config.ts
+│   ├── src/
+│   │   ├── index.ts  app.ts  config.ts  logger.ts
+│   │   ├── db/           pool, migrate, seed, migrations/001_init.sql
+│   │   ├── auth/         routes, middleware, passwords, jwt
+│   │   ├── matches/      routes, service, scoreboard (pure), types
+│   │   ├── sim/          simulator, rng, players
+│   │   ├── realtime/     hub, ringBuffer, replay, bus (Redis later)
+│   │   ├── predictions/  routes, service, buckets
+│   │   ├── leaderboard/  routes, service
+│   │   ├── chat/         routes, rateLimit, moderation, blocklist
+│   │   ├── ai/           llm, commentary, ask, intents, queries,
+│   │   │                 numericCheck, summary, prompts
+│   │   ├── push/         routes, service (bonus)
+│   │   └── common/       errors, validate
+│   └── test/
+│       ├── unit/         scoreboard, simulator, buckets, rateLimit,
+│       │                 moderation, numericCheck, intents, replay
+│       ├── contract/     health, auth, matches, predictions, chat, ask, ws
+│       └── helpers/      testApp.ts
+│
+└── web/
+    ├── package.json  tsconfig.json  vite.config.ts  index.html
+    ├── public/           manifest.webmanifest, sw.js (PWA bonus)
+    └── src/
+        ├── main.tsx  App.tsx  api.ts  ws.ts  store.ts  types.ts
+        ├── styles/global.css
+        ├── components/   Scoreboard, OverStrip, BallFeed, PredictionCard,
+        │                 Leaderboard, Chat, AskPanel, VoiceButton, LoginForm,
+        │                 ConnectionBanner, InningsSummary, Skeleton,
+        │                 EmptyState, ErrorState
+        └── pwa/          registerSW.ts, push.ts
