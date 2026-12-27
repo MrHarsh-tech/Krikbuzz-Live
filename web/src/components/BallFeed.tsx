@@ -11,12 +11,13 @@ interface Props {
   error: Error | null;
 }
 
+type FeedFilter = 'all' | 'boundaries' | 'wickets';
 const DEFAULT_VISIBLE = 12;
 
 export function BallFeed({ balls, isLoading, isEmpty, error }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const [filter, setFilter] = useState<FeedFilter>('all');
 
-  // Dedupe by seq and scope strictly to the current match cycle & innings
   const inningsBalls = useMemo(() => {
     if (balls.length === 0) return [];
     const latest = balls[0];
@@ -31,6 +32,16 @@ export function BallFeed({ balls, isLoading, isEmpty, error }: Props) {
     return result;
   }, [balls]);
 
+  const filteredBalls = useMemo(() => {
+    if (filter === 'boundaries') {
+      return inningsBalls.filter((b) => !b.wicket && b.extraType === null && (b.runsBat === 4 || b.runsBat === 6));
+    }
+    if (filter === 'wickets') {
+      return inningsBalls.filter((b) => b.wicket);
+    }
+    return inningsBalls;
+  }, [inningsBalls, filter]);
+
   const overSummaries = useMemo(() => {
     const map = new Map<number, { runs: number; wickets: number }>();
     for (const b of inningsBalls) {
@@ -44,10 +55,8 @@ export function BallFeed({ balls, isLoading, isEmpty, error }: Props) {
 
   if (isLoading) {
     return (
-      <section className="feed-panel" aria-label="Recent balls">
-        <div className="panel-head">
-          <h2>Recent balls</h2>
-        </div>
+      <section className="panel" aria-label="Ball by ball">
+        <div className="panel-head"><h2>Ball-by-ball</h2></div>
         <div className="feed-skeleton">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="ball-skeleton">
@@ -62,10 +71,8 @@ export function BallFeed({ balls, isLoading, isEmpty, error }: Props) {
 
   if (error) {
     return (
-      <section className="feed-panel" aria-label="Recent balls">
-        <div className="panel-head">
-          <h2>Recent balls</h2>
-        </div>
+      <section className="panel" aria-label="Ball by ball">
+        <div className="panel-head"><h2>Ball-by-ball</h2></div>
         <ErrorState message={error.message} onRetry={() => window.location.reload()} />
       </section>
     );
@@ -73,52 +80,71 @@ export function BallFeed({ balls, isLoading, isEmpty, error }: Props) {
 
   if (isEmpty || inningsBalls.length === 0) {
     return (
-      <section className="feed-panel" aria-label="Recent balls">
-        <div className="panel-head">
-          <h2>Recent balls</h2>
-        </div>
+      <section className="panel" aria-label="Ball by ball">
+        <div className="panel-head"><h2>Ball-by-ball</h2></div>
         <EmptyState message="No deliveries yet. The next ball is on its way." />
       </section>
     );
   }
 
   const latest = inningsBalls[0];
-  const visibleBalls = expanded ? inningsBalls : inningsBalls.slice(0, DEFAULT_VISIBLE);
-  const hasMore = inningsBalls.length > DEFAULT_VISIBLE;
+  const visibleBalls = expanded ? filteredBalls : filteredBalls.slice(0, DEFAULT_VISIBLE);
+  const hasMore = filteredBalls.length > DEFAULT_VISIBLE;
 
   return (
-    <section className="feed-panel" aria-label="Recent balls" aria-live="polite">
-      <div className="panel-head">
-        <h2>Recent balls</h2>
-        <span className="panel-meta">
-          Inn {latest.innings} · {inningsBalls.length} {inningsBalls.length === 1 ? 'ball' : 'balls'}
-        </span>
+    <section className="panel" aria-label="Ball-by-ball commentary" aria-live="polite">
+      <div className="panel-head feed-head-wrap">
+        <div className="feed-title-group">
+          <h2>Ball-by-ball</h2>
+          <span className="panel-meta">Inn {latest.innings}</span>
+        </div>
+
+        <div className="filter-pills" role="tablist" aria-label="Filter deliveries">
+          {([
+            { id: 'all', label: 'All' },
+            { id: 'boundaries', label: 'Boundaries' },
+            { id: 'wickets', label: 'Wickets' },
+          ] as const).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              role="tab"
+              aria-selected={filter === f.id}
+              className={`filter-pill ${filter === f.id ? 'active' : ''}`}
+              onClick={() => setFilter(f.id)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="ball-list">
-        {visibleBalls.map((ball, index) => {
-          const prev = index > 0 ? visibleBalls[index - 1] : null;
-          const overJustFinished = prev && prev.over !== ball.over;
-          const finishedSummary = overJustFinished ? overSummaries.get(ball.over) : null;
+      {visibleBalls.length === 0 ? (
+        <EmptyState message={`No ${filter} yet in Innings ${latest.innings}.`} />
+      ) : (
+        <div className="ball-list">
+          {visibleBalls.map((ball, index) => {
+            const prev = index > 0 ? visibleBalls[index - 1] : null;
+            const showOverEnd = filter === 'all' && prev && prev.over !== ball.over;
+            const summary = showOverEnd ? overSummaries.get(ball.over) : null;
 
-          return (
-            <div key={ball.seq}>
-              {finishedSummary && (
-                <div className="over-end-divider">
-                  <span className="over-end-title">End of Over {ball.over + 1}</span>
-                  <span className="over-end-stats">
-                    {finishedSummary.runs} {finishedSummary.runs === 1 ? 'run' : 'runs'}
-                    {finishedSummary.wickets > 0
-                      ? ` · ${finishedSummary.wickets} wkt${finishedSummary.wickets > 1 ? 's' : ''}`
-                      : ''}
-                  </span>
-                </div>
-              )}
-              <BallItem ball={ball} isLatest={index === 0} />
-            </div>
-          );
-        })}
-      </div>
+            return (
+              <div key={ball.seq}>
+                {summary && (
+                  <div className="over-end-divider">
+                    <span className="over-end-title">Over {ball.over + 1}</span>
+                    <span className="over-end-stats">
+                      {summary.runs} {summary.runs === 1 ? 'run' : 'runs'}
+                      {summary.wickets > 0 ? ` · ${summary.wickets} wkt${summary.wickets > 1 ? 's' : ''}` : ''}
+                    </span>
+                  </div>
+                )}
+                <BallItem ball={ball} isLatest={filter === 'all' && index === 0} />
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {hasMore && (
         <div className="feed-footer">
@@ -127,9 +153,7 @@ export function BallFeed({ balls, isLoading, isEmpty, error }: Props) {
             className="btn btn-ghost btn-sm"
             onClick={() => setExpanded((prev) => !prev)}
           >
-            {expanded
-              ? 'Show latest 12 balls'
-              : `Show all ${inningsBalls.length} balls in Innings ${latest.innings}`}
+            {expanded ? 'Show latest 12' : `Show all ${filteredBalls.length} balls`}
           </button>
         </div>
       )}
@@ -163,16 +187,11 @@ function BallItem({ ball, isLatest }: { ball: Ball; isLatest: boolean }) {
         ? 'WD'
         : 'NB'
       : totalRuns === 0
-        ? 'DOT'
+        ? '0'
         : String(totalRuns);
 
-  const shortLine = formatCompactCommentary(ball);
-
   return (
-    <article
-      className={`ball-row ${tone} ${isLatest ? 'latest' : ''}`}
-      aria-label={describeBall(ball)}
-    >
+    <article className={`ball-row ${tone} ${isLatest ? 'latest' : ''}`}>
       <span className="ball-over-num">{ball.over}.{ball.ballInOver}</span>
 
       <div className="ball-center">
@@ -181,26 +200,10 @@ function BallItem({ ball, isLatest }: { ball: Ball; isLatest: boolean }) {
           <span className="ball-verb">vs</span>
           <span>{ball.bowler}</span>
         </span>
-        {shortLine && <p className="ball-commentary">{shortLine}</p>}
+        {ball.commentary && <p className="ball-commentary">{ball.commentary}</p>}
       </div>
 
       <span className={`ball-result-badge ${tone}`}>{resultBadge}</span>
     </article>
   );
-}
-
-function formatCompactCommentary(ball: Ball): string | null {
-  if (!ball.commentary) return null;
-  const text = ball.commentary.trim();
-  if (text.startsWith('Dot ball from ')) return 'No run.';
-  if (/^\d+ runs? to /.test(text)) return null;
-  return text.length > 90 ? `${text.slice(0, 87)}…` : text;
-}
-
-function describeBall(ball: Ball): string {
-  const totalRuns = ball.runsBat + ball.extraRuns;
-  if (ball.wicket) return `Over ${ball.over}.${ball.ballInOver}, Wicket, ${ball.batter} ${ball.wicketKind ?? ''}`;
-  if (ball.extraType) return `Over ${ball.over}.${ball.ballInOver}, ${ball.extraType}, plus ${totalRuns}`;
-  if (totalRuns === 0) return `Over ${ball.over}.${ball.ballInOver}, Dot ball`;
-  return `Over ${ball.over}.${ball.ballInOver}, ${totalRuns} runs`;
 }

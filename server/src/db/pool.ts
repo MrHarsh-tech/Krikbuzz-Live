@@ -15,7 +15,7 @@ function buildPoolConfig(databaseUrl: string): pg.PoolConfig {
   const poolConfig: pg.PoolConfig = {
     max: 10,
     idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 10000,
+    connectionTimeoutMillis: 15000,
   };
 
   if (sslMode === 'disable') {

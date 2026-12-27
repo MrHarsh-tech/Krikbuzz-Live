@@ -6,35 +6,32 @@ import { computeMatchPulse } from './matchStats';
 import { LoginForm } from './components/LoginForm';
 import { Scoreboard } from './components/Scoreboard';
 import { BroadcastStage } from './components/BroadcastStage';
-import { OverStrip } from './components/OverStrip';
 import { BallFeed } from './components/BallFeed';
+import { ScorecardView } from './components/ScorecardView';
+import { InlineAskBar } from './components/InlineAskBar';
 import { PredictionCard } from './components/PredictionCard';
 import { Leaderboard } from './components/Leaderboard';
-import { MatchPulse } from './components/MatchPulse';
 import { Chat } from './components/Chat';
-import { AskPanel } from './components/AskPanel';
 import { ConnectionBanner } from './components/ConnectionBanner';
 import { TabBar } from './components/TabBar';
 import { Skeleton } from './components/Skeleton';
 import { ErrorState } from './components/ErrorState';
 import { EventBurst } from './components/EventBurst';
 
-const TABS = [
+const DESKTOP_TABS = [
   { id: 'live', label: 'Live' },
-  { id: 'predict', label: 'Predict' },
-  { id: 'chat', label: 'Chat' },
-  { id: 'ask', label: 'Ask' },
+  { id: 'scorecard', label: 'Scorecard' },
 ] as const;
 
 function BrandMark() {
   return (
-    <svg className="brand-mark" viewBox="0 0 28 28" width="26" height="26" aria-hidden="true">
+    <svg className="brand-mark" viewBox="0 0 28 28" width="24" height="24" aria-hidden="true">
       <circle cx="14" cy="14" r="12" fill="currentColor" />
       <path
         d="M8.5 4.2c3.5 5 3.5 14.6 0 19.6M19.5 4.2c-3.5 5-3.5 14.6 0 19.6"
         fill="none"
-        stroke="#FFFFFF"
-        strokeWidth="1.6"
+        stroke="#0A0C10"
+        strokeWidth="1.8"
         strokeDasharray="2.2 2"
         strokeLinecap="round"
       />
@@ -73,6 +70,7 @@ function App() {
   const [loadError, setLoadError] = useState<Error | null>(null);
   const [liveEventBall, setLiveEventBall] = useState<(typeof balls)[number] | null>(null);
   const [showStickyScore, setShowStickyScore] = useState(false);
+  const [railTab, setRailTab] = useState<'chat' | 'leaderboard'>('chat');
   const scorecardSentinelRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WSClient | null>(null);
 
@@ -90,7 +88,9 @@ function App() {
             wickets: 0,
             lastSixRuns: 0,
             currentBatter: null,
+            partnerBatter: null,
             currentBowler: null,
+            firstInningsSummary: null,
             chase: null,
             partnership: { runs: 0, balls: 0 },
             lastTenBalls: [],
@@ -100,21 +100,51 @@ function App() {
     [balls, currentMatch]
   );
 
-  // Show compact sticky score bar under header when main scorecard scrolls out of view
+  const handleAsk = useCallback(
+    async (question: string) => {
+      if (!currentMatch) return '';
+      try {
+        const { answer } = await api.ask.ask(currentMatch.id, question);
+        return answer;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          openLogin();
+        }
+        throw err;
+      }
+    },
+    [currentMatch, openLogin]
+  );
+
+  const handlePredict = useCallback(
+    async (innings: number, over: number, bucket: '0-5' | '6-10' | '11+') => {
+      if (!currentMatch) return;
+      const { prediction } = await api.predictions.create(currentMatch.id, innings, over, bucket);
+      const key = `${prediction.cycle}-${prediction.innings}-${prediction.over}`;
+      setUserPrediction(key, prediction);
+    },
+    [currentMatch, setUserPrediction]
+  );
+
+  const handleChatSend = useCallback(
+    async (text: string) => {
+      if (!currentMatch) return;
+      await api.chat.post(currentMatch.id, text);
+    },
+    [currentMatch]
+  );
+
   useEffect(() => {
     const node = scorecardSentinelRef.current;
     if (!node || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        setShowStickyScore(!entry.isIntersecting);
-      },
-      { threshold: 0, rootMargin: '-64px 0px 0px 0px' }
+      ([entry]) => setShowStickyScore(!entry.isIntersecting),
+      { threshold: 0, rootMargin: '-60px 0px 0px 0px' }
     );
     observer.observe(node);
     return () => observer.disconnect();
   }, [currentMatch]);
 
-  // Close login modal on Escape
   useEffect(() => {
     if (!authModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -124,7 +154,6 @@ function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [authModalOpen, closeLogin]);
 
-  // Validate stored auth token on startup
   useEffect(() => {
     const storedToken = localStorage.getItem('auth_token');
     if (storedToken) {
@@ -135,7 +164,6 @@ function App() {
     }
   }, [setAuth, logout]);
 
-  // Load matches on startup
   useEffect(() => {
     api.matches
       .list()
@@ -150,7 +178,6 @@ function App() {
       });
   }, [setCurrentMatch]);
 
-  // Load initial match data, then connect WebSocket starting from lastSeq
   useEffect(() => {
     if (!currentMatch) return;
     let cancelled = false;
@@ -195,9 +222,7 @@ function App() {
       const unsubscribeMessage = ws.onMessage((message) => {
         if (message.type === 'ball') {
           addBalls([message]);
-          if (replayDone) {
-            setLiveEventBall(message);
-          }
+          if (replayDone) setLiveEventBall(message);
         } else if (message.type === 'replay_done') {
           replayDone = true;
         } else if (message.type === 'commentary') {
@@ -274,6 +299,10 @@ function App() {
     );
   }
 
+  const shortA = currentMatch.team_a.replace(/^Krikbuzz\s+/i, '');
+  const shortB = currentMatch.team_b.replace(/^Krikbuzz\s+/i, '');
+  const desktopActive = activeTab === 'scorecard' ? 'scorecard' : 'live';
+
   return (
     <div className="app">
       <EventBurst ball={liveEventBall} />
@@ -285,15 +314,14 @@ function App() {
             <h1>Krikbuzz</h1>
           </div>
 
-          <nav className="desktop-nav" role="tablist" aria-label="Match sections">
-            {TABS.map((tab) => (
+          <nav className="desktop-nav" role="tablist" aria-label="Primary navigation">
+            {DESKTOP_TABS.map((tab) => (
               <button
                 key={tab.id}
                 role="tab"
-                aria-selected={activeTab === tab.id}
-                aria-controls={`${tab.id}-panel`}
+                aria-selected={desktopActive === tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`desktop-tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+                className={`desktop-tab-btn ${desktopActive === tab.id ? 'active' : ''}`}
               >
                 {tab.label}
               </button>
@@ -301,7 +329,7 @@ function App() {
           </nav>
 
           <div className="header-right">
-            <span className={`conn-pill ${connectionStatus}`} title={`Connection: ${connectionStatus}`}>
+            <span className={`conn-pill ${connectionStatus}`}>
               <span className="conn-pill-dot" aria-hidden="true" />
               <span className="conn-pill-text">
                 {connectionStatus === 'live'
@@ -327,7 +355,7 @@ function App() {
                 </button>
               </div>
             ) : (
-              <button onClick={openLogin} className="btn btn-accent btn-sm">
+              <button onClick={openLogin} className="btn btn-primary btn-sm">
                 Sign in
               </button>
             )}
@@ -341,12 +369,8 @@ function App() {
         <div className="sticky-scorebar" role="status" aria-live="polite">
           <div className="sticky-scorebar-inner">
             <span className="sticky-team">
-              <strong>
-                {((scoreboard.innings ?? 1) === 1 ? currentMatch.team_a : currentMatch.team_b).replace(/^Krikbuzz\s+/i, '')}
-              </strong>{' '}
-              <span className="sticky-score">
-                {scoreboard.runs}/{scoreboard.wickets}
-              </span>{' '}
+              <strong>{(scoreboard.innings ?? 1) === 1 ? shortA : shortB}</strong>{' '}
+              <span className="sticky-score">{scoreboard.runs}/{scoreboard.wickets}</span>{' '}
               <span className="sticky-overs">({scoreboard.overs})</span>
             </span>
             {pulse.currentBatter && (
@@ -362,9 +386,7 @@ function App() {
                 <span className="sticky-sep" aria-hidden="true">|</span>
                 <span className="sticky-detail">
                   {pulse.currentBowler.name}{' '}
-                  <strong>
-                    {pulse.currentBowler.wickets}-{pulse.currentBowler.runs}
-                  </strong>
+                  <strong>{pulse.currentBowler.wickets}-{pulse.currentBowler.runs}</strong>
                 </span>
               </>
             )}
@@ -376,17 +398,49 @@ function App() {
         <div ref={scorecardSentinelRef}>
           <Scoreboard data={scoreboard} match={currentMatch} pulse={pulse} latestBall={balls[0] ?? null} />
         </div>
-        <OverStrip balls={balls} match={currentMatch} scoreboard={scoreboard} />
 
         <div className="workspace-grid">
           <div className="workspace-main">
-            {activeTab === 'live' && (
+            {/* Desktop always shows Live or Scorecard here; mobile switches cleanly between all 4 */}
+            {activeTab === 'scorecard' ? (
+              <div id="scorecard-panel" role="tabpanel">
+                <ScorecardView balls={balls} match={currentMatch} />
+              </div>
+            ) : activeTab === 'predict' ? (
+              <div id="predict-panel" role="tabpanel" className="mobile-only-panel">
+                <PredictionCard
+                  match={currentMatch}
+                  scoreboard={scoreboard}
+                  balls={balls}
+                  userPredictions={userPredictions}
+                  isAuthenticated={isAuthenticated}
+                  onRequireAuth={openLogin}
+                  onPredict={handlePredict}
+                />
+                <Leaderboard leaderboard={leaderboard} />
+              </div>
+            ) : activeTab === 'chat' ? (
+              <div id="chat-panel" role="tabpanel" className="mobile-only-panel">
+                <Chat
+                  matchId={currentMatch.id}
+                  messages={chatMessages}
+                  isAuthenticated={isAuthenticated}
+                  onRequireAuth={openLogin}
+                  onSend={handleChatSend}
+                />
+              </div>
+            ) : (
               <div id="live-panel" role="tabpanel" className="live-stack">
                 <BroadcastStage
                   match={currentMatch}
                   scoreboard={scoreboard}
                   balls={balls}
                   latestBall={balls[0] ?? null}
+                />
+                <InlineAskBar
+                  isAuthenticated={isAuthenticated}
+                  onRequireAuth={openLogin}
+                  onAsk={handleAsk}
                 />
                 <BallFeed
                   balls={balls}
@@ -397,64 +451,66 @@ function App() {
                 />
               </div>
             )}
+          </div>
 
-            {activeTab === 'predict' && (
-              <div id="predict-panel" role="tabpanel">
-                <PredictionCard
-                  match={currentMatch}
-                  scoreboard={scoreboard}
-                  balls={balls}
-                  userPredictions={userPredictions}
-                  isAuthenticated={isAuthenticated}
-                  onRequireAuth={openLogin}
-                  onPredict={async (innings, over, bucket) => {
-                    const { prediction } = await api.predictions.create(currentMatch.id, innings, over, bucket);
-                    const key = `${prediction.cycle}-${prediction.innings}-${prediction.over}`;
-                    setUserPrediction(key, prediction);
-                  }}
-                />
+          {/* Always-live interactive rail on desktop */}
+          <aside className="workspace-rail" aria-label="Interactive match panel">
+            <PredictionCard
+              match={currentMatch}
+              scoreboard={scoreboard}
+              balls={balls}
+              userPredictions={userPredictions}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={openLogin}
+              onPredict={handlePredict}
+            />
+
+            <div className="rail-tabbed-card">
+              <div className="rail-tabs" role="tablist" aria-label="Fan chat and leaderboard">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={railTab === 'chat'}
+                  className={`rail-tab-btn ${railTab === 'chat' ? 'active' : ''}`}
+                  onClick={() => setRailTab('chat')}
+                >
+                  Fan chat
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={railTab === 'leaderboard'}
+                  className={`rail-tab-btn ${railTab === 'leaderboard' ? 'active' : ''}`}
+                  onClick={() => setRailTab('leaderboard')}
+                >
+                  Leaderboard
+                </button>
               </div>
-            )}
 
-            {activeTab === 'chat' && (
-              <div id="chat-panel" role="tabpanel">
+              {railTab === 'chat' ? (
                 <Chat
                   matchId={currentMatch.id}
                   messages={chatMessages}
                   isAuthenticated={isAuthenticated}
                   onRequireAuth={openLogin}
-                  onSend={async (text) => {
-                    await api.chat.post(currentMatch.id, text);
-                  }}
+                  onSend={handleChatSend}
                 />
-              </div>
-            )}
+              ) : (
+                <Leaderboard leaderboard={leaderboard} />
+              )}
+            </div>
 
-            {activeTab === 'ask' && (
-              <div id="ask-panel" role="tabpanel">
-                <AskPanel
-                  matchId={currentMatch.id}
-                  isAuthenticated={isAuthenticated}
-                  onRequireAuth={openLogin}
-                  onAsk={async (question) => {
-                    try {
-                      const { answer } = await api.ask.ask(currentMatch.id, question);
-                      return answer;
-                    } catch (err) {
-                      if (err instanceof ApiError && err.status === 401) {
-                        openLogin();
-                      }
-                      throw err;
-                    }
-                  }}
-                />
+            <div className="panel win-prob-card">
+              <div className="win-prob-head">
+                <span className="win-team a">{shortA} <strong>{pulse.winProb.teamA}%</strong></span>
+                <span className="win-label">Win prob</span>
+                <span className="win-team b"><strong>{pulse.winProb.teamB}%</strong> {shortB}</span>
               </div>
-            )}
-          </div>
-
-          <aside className="workspace-rail">
-            <MatchPulse pulse={pulse} match={currentMatch} />
-            <Leaderboard leaderboard={leaderboard} />
+              <div className="win-prob-track">
+                <div className="win-prob-fill-a" style={{ width: `${pulse.winProb.teamA}%` }} />
+                <div className="win-prob-fill-b" style={{ width: `${pulse.winProb.teamB}%` }} />
+              </div>
+            </div>
           </aside>
         </div>
       </main>

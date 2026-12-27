@@ -388,7 +388,9 @@ export class MatchSimulator {
     // If LLM slots are busy, immediately save + broadcast template line so every ball has commentary
     if (this.commentaryConcurrency >= this.maxCommentaryConcurrency) {
       const text = fallbackCommentary(ball);
-      void matchService.updateBallCommentary(ball.match_id, ball.seq, text);
+      matchService.updateBallCommentary(ball.match_id, ball.seq, text).catch((err) => {
+        logger.warn({ err, seq: ball.seq }, 'Failed to persist fallback commentary');
+      });
       this.hub.broadcast(this.state.matchId, {
         type: 'commentary',
         seq: ball.seq,
@@ -401,7 +403,9 @@ export class MatchSimulator {
     generateCommentary(ball)
       .then((commentary) => {
         const text = commentary || fallbackCommentary(ball);
-        void matchService.updateBallCommentary(ball.match_id, ball.seq, text);
+        matchService.updateBallCommentary(ball.match_id, ball.seq, text).catch((err) => {
+          logger.warn({ err, seq: ball.seq }, 'Failed to persist commentary');
+        });
         this.hub.broadcast(this.state.matchId, {
           type: 'commentary',
           seq: ball.seq,
@@ -411,7 +415,9 @@ export class MatchSimulator {
       .catch((err) => {
         logger.error({ err, seq: ball.seq }, 'Commentary generation failed');
         const text = fallbackCommentary(ball);
-        void matchService.updateBallCommentary(ball.match_id, ball.seq, text);
+        matchService.updateBallCommentary(ball.match_id, ball.seq, text).catch((persistErr) => {
+          logger.warn({ err: persistErr, seq: ball.seq }, 'Failed to persist fallback commentary');
+        });
         this.hub.broadcast(this.state.matchId, {
           type: 'commentary',
           seq: ball.seq,

@@ -27,10 +27,7 @@ web/public
 web/index.html
 web/vite.config.ts
 web/tsconfig.json
-web/package.json
-web/package-lock.json
+
 server/src/test
 server/vitest.config.ts
 server/tsconfig.json
-server/package.json
-server/package-lock.json

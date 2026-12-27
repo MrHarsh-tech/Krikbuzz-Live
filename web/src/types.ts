@@ -148,4 +148,4 @@ export interface ConnectionState {
   lastSeq: number;
 }
 
-export type Tab = 'live' | 'predict' | 'chat' | 'ask';
+export type Tab = 'live' | 'scorecard' | 'predict' | 'chat' | 'ask';

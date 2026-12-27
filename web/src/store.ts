@@ -42,8 +42,8 @@ interface AppState extends AuthState {
   setConnectionStatus: (status: 'connecting' | 'live' | 'reconnecting' | 'offline') => void;
 
   // UI
-  activeTab: 'live' | 'predict' | 'chat' | 'ask';
-  setActiveTab: (tab: 'live' | 'predict' | 'chat' | 'ask') => void;
+  activeTab: 'live' | 'scorecard' | 'predict' | 'chat' | 'ask';
+  setActiveTab: (tab: 'live' | 'scorecard' | 'predict' | 'chat' | 'ask') => void;
 
   // Ask
   askAnswer: string | null;
